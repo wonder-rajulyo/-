@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>학급 랜덤 발표자 뽑기</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- SheetJS (for Excel Upload/Download) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        /* 커스텀 애니메이션 및 스타일 */
+        .rolling-text {
+            animation: blurInOut 0.1s infinite alternate;
+            filter: blur(1px);
+            opacity: 0.8;
+        }
+        
+        .winner-text {
+            animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+            filter: blur(0);
+            opacity: 1;
+        }
+
+        @keyframes blurInOut {
+            0% { transform: translateY(-5px); }
+            100% { transform: translateY(5px); }
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        /* 스크롤바 숨기기 (깔끔한 UI) */
+        textarea::-webkit-scrollbar {
+            width: 8px;
+        }
+        textarea::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+            border-radius: 4px;
+        }
+        textarea::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        textarea::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen flex text-slate-800 font-sans">
+
+    <!-- 좌측 패널: 설정 및 명단 입력 (1/3 너비) -->
+    <div class="w-1/3 bg-white shadow-xl flex flex-col p-8 border-r border-slate-200 z-10">
+        <div class="mb-8">
+            <h1 class="text-2xl font-bold text-indigo-600 flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 002-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                </svg>
+                발표자 추첨 설정
+            </h1>
+            <p class="text-sm text-slate-500 mt-1">학생 명단을 입력하거나 엑셀로 업로드하세요.</p>
+        </div>
+
+        <!-- 엑셀 등록 기능 -->
+        <div class="mb-6 bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <h2 class="text-sm font-semibold text-slate-700 mb-3">엑셀 파일 관리</h2>
+            <div class="flex gap-2 mb-3">
+                <button id="btnDownloadTemplate" class="flex-1 bg-white border border-indigo-200 text-indigo-600 hover:bg-indigo-50 px-3 py-2 rounded-lg text-sm font-medium transition-colors">
+                    양식 다운로드
+                </button>
+                <label for="excelUpload" class="flex-1 bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 px-3 py-2 rounded-lg text-sm font-medium transition-colors text-center cursor-pointer">
+                    명단 업로드
+                </label>
+                <input type="file" id="excelUpload" accept=".xlsx, .xls" class="hidden">
+            </div>
+            <p class="text-xs text-slate-400">양식을 다운로드하여 이름(A열)을 작성 후 업로드하세요.</p>
+        </div>
+
+        <!-- 명단 입력 -->
+        <div class="flex-grow flex flex-col mb-6">
+            <div class="flex justify-between items-end mb-2">
+                <label for="studentList" class="text-sm font-semibold text-slate-700">학생 명단</label>
+                <span class="text-xs text-slate-500">줄바꿈으로 구분</span>
+            </div>
+            <textarea id="studentList" class="flex-grow w-full p-4 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-none text-slate-700 shadow-inner" placeholder="홍길동&#10;김철수&#10;이영희..."></textarea>
+            <div class="mt-2 flex justify-between items-center text-sm">
+                <span class="text-slate-500">총 인원: <span id="totalCount" class="font-bold text-indigo-600">0</span>명</span>
+                <span class="text-slate-500">남은 인원: <span id="remainCount" class="font-bold text-emerald-600">0</span>명</span>
+            </div>
+        </div>
+
+        <!-- 옵션 -->
+        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <label class="flex items-center gap-3 cursor-pointer">
+                <div class="relative flex items-center">
+                    <input type="checkbox" id="chkExclude" class="peer sr-only" checked>
+                    <div class="h-6 w-11 rounded-full bg-slate-300 peer-checked:bg-indigo-500 transition-colors"></div>
+                    <div class="absolute left-1 top-1 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-5"></div>
+                </div>
+                <span class="text-sm font-medium text-slate-700 select-none">이미 뽑힌 학생 제외하기</span>
+            </label>
+            <p class="text-xs text-slate-500 mt-2 ml-14">체크 시, 전원이 선발되면 명단이 자동으로 초기화됩니다.</p>
+        </div>
+    </div>
+
+    <!-- 우측 패널: 추첨 화면 (2/3 너비) -->
+    <div class="w-2/3 bg-slate-100 flex flex-col items-center justify-center relative overflow-hidden">
+        
+        <!-- 배경 장식 -->
+        <div class="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none opacity-30">
+            <div class="absolute -top-40 -right-40 w-96 h-96 bg-indigo-300 rounded-full mix-blend-multiply filter blur-3xl opacity-70"></div>
+            <div class="absolute -bottom-40 -left-40 w-96 h-96 bg-emerald-300 rounded-full mix-blend-multiply filter blur-3xl opacity-70"></div>
+        </div>
+
+        <div class="z-10 flex flex-col items-center justify-center w-full h-full p-10">
+            
+            <!-- 추첨 결과 표시 영역 -->
+            <div class="flex-grow flex items-center justify-center w-full">
+                <div id="resultDisplay" class="text-[6rem] font-black text-slate-800 tracking-tight text-center break-keep leading-tight min-h-[12rem] flex items-center justify-center drop-shadow-sm">
+                    <span class="text-slate-300 font-medium text-4xl">대기중...</span>
+                </div>
+            </div>
+
+            <!-- 뽑기 버튼 -->
+            <div class="mt-8 mb-12">
+                <button id="btnPick" class="group relative px-12 py-6 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-3xl rounded-3xl shadow-[0_8px_0_rgb(67,56,202)] hover:shadow-[0_4px_0_rgb(67,56,202)] hover:translate-y-1 active:shadow-none active:translate-y-2 transition-all">
+                    발표자 뽑기 🎯
+                    <!-- 버튼 이펙트 -->
+                    <div class="absolute inset-0 h-full w-full rounded-3xl overflow-hidden pointer-events-none">
+                        <div class="absolute w-full h-full bg-white/20 -left-full top-0 skew-x-[-20deg] group-hover:left-full transition-all duration-700 ease-in-out"></div>
+                    </div>
+                </button>
+            </div>
+
+            <!-- 뽑힌 명단 (히스토리) -->
+            <div class="w-full max-w-2xl">
+                <h3 class="text-sm font-semibold text-slate-500 mb-3 text-center">선발 히스토리</h3>
+                <div id="historyList" class="flex flex-wrap justify-center gap-2 max-h-32 overflow-y-auto">
+                    <!-- 뱃지가 여기에 추가됨 -->
+                </div>
+            </div>
+            
+        </div>
+    </div>
+
+    <!-- 알림 토스트 -->
+    <div id="toast" class="fixed bottom-5 right-5 transform translate-y-20 opacity-0 transition-all duration-300 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg font-medium flex items-center gap-2 z-50">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
+        </svg>
+        <span id="toastMsg">알림 메시지</span>
+    </div>
+
+    <script>
+        /**
+         * 웹앱 상태 관리 및 로직
+         */
+        
+        // DOM 요소
+        const elStudentList = document.getElementById('studentList');
+        const elTotalCount = document.getElementById('totalCount');
+        const elRemainCount = document.getElementById('remainCount');
+        const elChkExclude = document.getElementById('chkExclude');
+        const elResultDisplay = document.getElementById('resultDisplay');
+        const elBtnPick = document.getElementById('btnPick');
+        const elHistoryList = document.getElementById('historyList');
+        
+        const elBtnDownloadTemplate = document.getElementById('btnDownloadTemplate');
+        const elExcelUpload = document.getElementById('excelUpload');
+        
+        const elToast = document.getElementById('toast');
+        const elToastMsg = document.getElementById('toastMsg');
+
+        // 상태 변수
+        let allStudents = [];      // 전체 학생 명단
+        let pickedStudents = [];   // 뽑힌 학생 명단
+        let isRolling = false;     // 슬롯머신 도는 중인지 여부
+
+        // 이벤트 리스너 등록
+        elStudentList.addEventListener('input', updateCounts);
+        elChkExclude.addEventListener('change', updateCounts);
+        elBtnPick.addEventListener('click', pickRandomStudent);
+        
+        elBtnDownloadTemplate.addEventListener('click', downloadExcelTemplate);
+        elExcelUpload.addEventListener('change', handleExcelUpload);
+
+        /**
+         * 명단 파싱 및 카운트 업데이트
+         */
+        function getStudentArray() {
+            const text = elStudentList.value;
+            // 빈 줄 제외, 양쪽 공백 제거
+            return text.split('\n')
+                       .map(s => s.trim())
+                       .filter(s => s.length > 0);
+        }
+
+        function updateCounts() {
+            allStudents = getStudentArray();
+            elTotalCount.textContent = allStudents.length;
+
+            // 명단이 바뀌면 (새로운 사람이 추가되거나 삭제되면) 뽑힌 명단 중에서 현재 명단에 없는 사람은 제거
+            pickedStudents = pickedStudents.filter(name => allStudents.includes(name));
+
+            const excludeMode = elChkExclude.checked;
+            if (excludeMode) {
+                elRemainCount.textContent = allStudents.length - pickedStudents.length;
+            } else {
+                elRemainCount.textContent = allStudents.length;
+            }
+            renderHistory();
+        }
+
+        /**
+         * 토스트 알림 표시
+         */
+        function showToast(message, type = 'error') {
+            elToastMsg.textContent = message;
+            
+            if (type === 'error') {
+                elToast.classList.replace('bg-emerald-500', 'bg-red-500');
+            } else {
+                elToast.classList.replace('bg-red-500', 'bg-emerald-500');
+            }
+
+            elToast.classList.remove('translate-y-20', 'opacity-0');
+            
+            setTimeout(() => {
+                elToast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        /**
+         * 발표자 추첨 로직
+         */
+        function pickRandomStudent() {
+            if (isRolling) return; // 이미 도는 중이면 무시
+
+            updateCounts();
+
+            if (allStudents.length === 0) {
+                showToast("학생 명단이 비어있습니다. 명단을 입력해주세요.");
+                elStudentList.focus();
+                return;
+            }
+
+            const excludeMode = elChkExclude.checked;
+            let availableStudents = [...allStudents];
+
+            if (excludeMode) {
+                // 이미 뽑힌 사람 제외
+                availableStudents = availableStudents.filter(s => !pickedStudents.includes(s));
+
+                // 모두 뽑혔다면 자동 리셋
+                if (availableStudents.length === 0) {
+                    showToast("모든 학생이 선발되어 명단이 초기화되었습니다.", "success");
+                    pickedStudents = [];
+                    availableStudents = [...allStudents];
+                    renderHistory();
+                    updateCounts();
+                }
+            }
+
+            // 슬롯머신 애니메이션 시작
+            isRolling = true;
+            elBtnPick.disabled = true;
+            elBtnPick.classList.add('opacity-70', 'cursor-not-allowed');
+            
+            // 시각적 롤링 효과
+            let rollCount = 0;
+            const maxRolls = 20; // 롤링 횟수
+            const rollSpeed = 50; // 밀리초
+            
+            elResultDisplay.innerHTML = `<span class="text-indigo-500 rolling-text">${availableStudents[0]}</span>`;
+
+            const rollInterval = setInterval(() => {
+                const randomVisualIndex = Math.floor(Math.random() * availableStudents.length);
+                elResultDisplay.innerHTML = `<span class="text-indigo-500 rolling-text">${availableStudents[randomVisualIndex]}</span>`;
+                rollCount++;
+
+                if (rollCount >= maxRolls) {
+                    clearInterval(rollInterval);
+                    
+                    // 최종 당첨자 결정
+                    const finalWinnerIndex = Math.floor(Math.random() * availableStudents.length);
+                    const winner = availableStudents[finalWinnerIndex];
+                    
+                    // 뽑힌 명단 추가
+                    pickedStudents.push(winner);
+                    
+                    // 당첨 표시
+                    elResultDisplay.innerHTML = `<span class="text-indigo-600 winner-text break-all">${winner} 🎉</span>`;
+                    
+                    // 상태 업데이트
+                    updateCounts();
+                    
+                    isRolling = false;
+                    elBtnPick.disabled = false;
+                    elBtnPick.classList.remove('opacity-70', 'cursor-not-allowed');
+                }
+            }, rollSpeed);
+        }
+
+        /**
+         * 히스토리 렌더링
+         */
+        function renderHistory() {
+            elHistoryList.innerHTML = '';
+            pickedStudents.forEach((name, index) => {
+                const badge = document.createElement('span');
+                badge.className = 'px-3 py-1 bg-white border border-slate-200 text-slate-600 rounded-full text-sm font-medium shadow-sm animate-[popIn_0.3s_ease-out]';
+                badge.textContent = `${index + 1}. ${name}`;
+                elHistoryList.appendChild(badge);
+            });
+        }
+
+        /**
+         * 엑셀 양식 다운로드
+         */
+        function downloadExcelTemplate() {
+            // 헤더 작성
+            const wsData = [
+                ["이름"],
+                ["홍길동"],
+                ["김철수"],
+                ["이영희"]
+            ];
+            
+            const ws = XLSX.utils.aoa_to_sheet(wsData);
+            
+            // 컬럼 너비 설정
+            ws['!cols'] = [{ wch: 15 }];
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "학생명단");
+
+            XLSX.writeFile(wb, "발표자명단_양식.xlsx");
+            showToast("엑셀 양식이 다운로드되었습니다.", "success");
+        }
+
+        /**
+         * 엑셀 업로드 처리
+         */
+        function handleExcelUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, {type: 'array'});
+                    
+                    // 첫 번째 시트 선택
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    
+                    // JSON으로 변환 (배열의 배열)
+                    const json = XLSX.utils.sheet_to_json(worksheet, {header: 1});
+                    
+                    let names = [];
+                    // 첫 번째 열(A열)의 데이터만 추출 (첫 행이 '이름' 등 헤더일 수 있으므로 고려)
+                    for (let i = 0; i < json.length; i++) {
+                        const row = json[i];
+                        if (row && row[0]) {
+                            const name = String(row[0]).trim();
+                            // '이름' 이라는 헤더 텍스트는 제외
+                            if (name && name !== '이름') {
+                                names.push(name);
+                            }
+                        }
+                    }
+
+                    if (names.length > 0) {
+                        // textarea에 반영
+                        elStudentList.value = names.join('\n');
+                        // 초기화
+                        pickedStudents = [];
+                        updateCounts();
+                        showToast(`${names.length}명의 학생 명단을 불러왔습니다.`, "success");
+                    } else {
+                        showToast("엑셀 파일에 유효한 이름 데이터가 없습니다.");
+                    }
+                } catch (error) {
+                    console.error(error);
+                    showToast("엑셀 파일을 읽는 중 오류가 발생했습니다.");
+                } finally {
+                    // 파일 input 초기화 (같은 파일 다시 선택 가능하도록)
+                    elExcelUpload.value = "";
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+    </script>
+</body>
+</html>
